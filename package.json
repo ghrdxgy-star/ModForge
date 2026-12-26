@@ -1,0 +1,12 @@
+{
+  "name": "modforge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private mod.io browser and mod preview app",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
