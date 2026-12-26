@@ -98,7 +98,8 @@ async function route(req, res) {
           _sort: parsed.searchParams.get("sort") === "updated" ? "date_updated" : parsed.searchParams.get("sort") === "name" ? "name" : "popular"
         });
         const search = safeText(parsed.searchParams.get("search"), 100);
-        if (search) params.set("_q", search);
+        // Search mod names by substring. _q can behave inconsistently for short/partial terms on mod listings.
+        if (search) params.set("name-lk", "*" + search.replace(/[\\*]/g, "") + "*");
         const data = await modio("/games/" + modsMatch[1] + "/mods?" + params.toString());
         const mods = (data.data || []).filter(m => Number(m.maturity_option ?? 0) === 0).map(cleanMod);
         return send(res, 200, { data: mods, result_total: data.result_total || mods.length });
