@@ -98,7 +98,7 @@ async function route(req, res) {
           _sort: parsed.searchParams.get("sort") === "updated" ? "date_updated" : parsed.searchParams.get("sort") === "name" ? "name" : "popular"
         });
         const search = safeText(parsed.searchParams.get("search"), 100);
-        if (search) params.set("name", search);
+        if (search) params.set("_q", search);
         const data = await modio("/games/" + modsMatch[1] + "/mods?" + params.toString());
         const mods = (data.data || []).filter(m => Number(m.maturity_option ?? 0) === 0).map(cleanMod);
         return send(res, 200, { data: mods, result_total: data.result_total || mods.length });
