@@ -1,0 +1,139 @@
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PORT = process.env.PORT || 10000;
+const API_KEY = process.env.MODIO_API_KEY;
+const API_BASE = "https://api.mod.io/v1";
+const ROOT = __dirname;
+const cache = new Map();
+const TTL = 45_000;
+
+function send(res, status, data, headers = {}) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...headers });
+  res.end(JSON.stringify(data));
+}
+function safeText(v, max = 120) {
+  return String(v || "").trim().slice(0, max);
+}
+async function modio(url) {
+  if (!API_KEY) throw new Error("MODIO_API_KEY mangler i Render Environment.");
+  const u = new URL(url, API_BASE);
+  u.searchParams.set("api_key", API_KEY);
+  const key = u.toString();
+  const cached = cache.get(key);
+  if (cached && Date.now() - cached.at < TTL) return cached.data;
+  const response = await fetch(key, { headers: { Accept: "application/json" } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const e = new Error(data.error?.message || data.message || "mod.io svarte med feil " + response.status);
+    e.status = response.status;
+    throw e;
+  }
+  cache.set(key, { at: Date.now(), data });
+  return data;
+}
+function cleanGame(g) {
+  return {
+    id: g.id, name: g.name, summary: g.summary || "",
+    logo: g.logo?.thumb_320x180 || g.logo?.thumb_640x360 || g.logo?.original || null,
+    mod_count: g.stats?.mods || 0, date_updated: g.date_updated,
+    maturity: g.maturity_options ?? 0
+  };
+}
+function cleanMod(m) {
+  return {
+    id: m.id, name: m.name, summary: m.summary || "",
+    description: m.description || "", logo: m.logo?.thumb_320x180 || m.logo?.thumb_640x360 || m.logo?.original || null,
+    downloads: m.stats?.downloads_total || 0, date_updated: m.date_updated,
+    maturity: m.maturity_option ?? 0, profile_url: m.profile_url || null,
+    modfile: m.modfile || null
+  };
+}
+async function route(req, res) {
+  const parsed = new URL(req.url, "http://localhost");
+  const pathname = parsed.pathname;
+
+  if (process.env.SITE_PASSWORD) {
+    const auth = req.headers.authorization || "";
+    const expected = "Basic " + Buffer.from("modforge:" + process.env.SITE_PASSWORD).toString("base64");
+    if (auth !== expected) {
+      res.writeHead(401, { "WWW-Authenticate": 'Basic realm="ModForge"' });
+      return res.end("Passord kreves");
+    }
+  }
+
+  if (pathname === "/api/health") return send(res, 200, { ok: true, configured: Boolean(API_KEY) });
+  if (pathname.startsWith("/api/")) {
+    try {
+      if (pathname === "/api/games") {
+        const params = new URLSearchParams({
+          _limit: String(Math.min(100, Math.max(1, Number(parsed.searchParams.get("limit")) || 50))),
+          _offset: String(Math.max(0, Number(parsed.searchParams.get("offset")) || 0)),
+          _sort: "popular"
+        });
+        const search = safeText(parsed.searchParams.get("search"), 100);
+        if (search) params.set("name", search);
+        const data = await modio("/games?" + params.toString());
+        const games = (data.data || []).filter(g => Number(g.maturity_options ?? 0) !== 2).map(cleanGame);
+        return send(res, 200, { data: games, result_total: data.result_total || games.length });
+      }
+      const modsMatch = pathname.match(/^\/api\/games\/(\d+)\/mods$/);
+      if (modsMatch) {
+        const params = new URLSearchParams({
+          _limit: String(Math.min(100, Math.max(1, Number(parsed.searchParams.get("limit")) || 30))),
+          _offset: String(Math.max(0, Number(parsed.searchParams.get("offset")) || 0)),
+          _sort: parsed.searchParams.get("sort") === "updated" ? "date_updated" : "popular"
+        });
+        const search = safeText(parsed.searchParams.get("search"), 100);
+        if (search) params.set("name", search);
+        const data = await modio("/games/" + modsMatch[1] + "/mods?" + params.toString());
+        const mods = (data.data || []).filter(m => Number(m.maturity_option ?? 0) === 0).map(cleanMod);
+        return send(res, 200, { data: mods, result_total: data.result_total || mods.length });
+      }
+      const modMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)$/);
+      if (modMatch) {
+        const data = await modio("/games/" + modMatch[1] + "/mods/" + modMatch[2]);
+        if (Number(data.maturity_option ?? 0) !== 0) return send(res, 404, { error: "Denne modden er ikke tilgjengelig." });
+        return send(res, 200, cleanMod(data));
+      }
+      const filesMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)\/files$/);
+      if (filesMatch) {
+        const data = await modio("/games/" + filesMatch[1] + "/mods/" + filesMatch[2] + "/files");
+        const files = (data.data || []).map(f => ({
+          id: f.id, filename: f.filename, filesize: f.filesize,
+          version: f.version, date_added: f.date_added,
+          binary_url: f.download?.binary_url || null
+        }));
+        return send(res, 200, { data: files });
+      }
+      const downloadMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)\/download$/);
+      if (downloadMatch) {
+        const data = await modio("/games/" + downloadMatch[1] + "/mods/" + downloadMatch[2] + "/files");
+        const file = (data.data || []).find(f => f.download?.binary_url);
+        if (!file) return send(res, 404, { error: "Ingen nedlastbar fil er publisert for denne modden." });
+        res.writeHead(302, { Location: file.download.binary_url, "Cache-Control": "no-store" });
+        return res.end();
+      }
+      return send(res, 404, { error: "Ukjent API-rute." });
+    } catch (error) {
+      return send(res, error.status || 500, { error: error.message || "Ukjent feil fra mod.io." });
+    }
+  }
+
+  const requested = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  const filePath = path.resolve(ROOT, requested);
+  if (!filePath.startsWith(ROOT + path.sep) && filePath !== path.join(ROOT, "index.html")) {
+    res.writeHead(403); return res.end("Forbidden");
+  }
+  fs.readFile(filePath, (err, body) => {
+    if (err) { res.writeHead(404); return res.end("Not found"); }
+    const ext = path.extname(filePath);
+    const types = { ".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".svg":"image/svg+xml", ".png":"image/png", ".jpg":"image/jpeg", ".webp":"image/webp" };
+    res.writeHead(200, { "Content-Type": types[ext] || "application/octet-stream" });
+    res.end(body);
+  });
+}
+http.createServer((req, res) => route(req, res)).listen(PORT, "0.0.0.0", () => {
+  console.log("ModForge running on port " + PORT);
+});
