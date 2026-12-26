@@ -161,12 +161,12 @@ async function route(req, res) {
         const extensions = [...new Set(entries.map(entry => path.extname(entry.entryName).toLowerCase()).filter(Boolean))];
         let conversionError = "";
         if (!models.length && CONVERTER_URL && CONVERTER_TOKEN) {
-          const bundles = entries.filter(entry => /\\.(bundle|assets|assetbundle)$/i.test(entry.entryName)).slice(0, 4);
+          const bundles = entries.filter(entry => /\.(bundle|assets|assetbundle)$/i.test(entry.entryName)).slice(0, 4);
           for (const bundle of bundles) {
             try {
               const bytes = bundle.getData();
               if (!bytes.length || bytes.length > PREVIEW_MAX_BYTES) continue;
-              const converted = await fetch(CONVERTER_URL.replace(/\\/$/, "") + "/convert", {
+              const converted = await fetch(CONVERTER_URL.replace(/\/+$/, "") + "/convert", {
                 method: "POST",
                 headers: { "Content-Type": "application/octet-stream", "X-Converter-Token": CONVERTER_TOKEN },
                 body: bytes,
@@ -179,7 +179,7 @@ async function route(req, res) {
               }
               const convertedZip = new AdmZip(Buffer.from(await converted.arrayBuffer()));
               const convertedModels = convertedZip.getEntries()
-                .filter(entry => !entry.isDirectory && /\\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === ".."))
+                .filter(entry => !entry.isDirectory && /\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === ".."))
                 .slice(0, 8 - models.length)
                 .map(entry => ({ name: bundle.entryName.split("/").pop() + " · " + entry.entryName.split("/").pop(), buffer: entry.getData() }))
                 .filter(model => model.buffer && model.buffer.length > 0);
