@@ -163,10 +163,11 @@ async function route(req, res) {
         if (!models.length && CONVERTER_URL && CONVERTER_TOKEN) {
           // BONELAB mods can split renderer, mesh and material data across bundles.
           // Send related bundles together so UnityPy can resolve cross-bundle references.
-          const bundles = entries.filter(entry =>
-            /\\.(bundle|assets|assetbundle)$/i.test(entry.entryName) &&
-            !entry.entryName.split("/").pop().toLowerCase().includes("monoscripts")
-          ).slice(0, 8);
+          const bundles = entries.filter(entry => {
+            const name = entry.entryName.toLowerCase();
+            return [".bundle", ".assets", ".assetbundle"].some(ext => name.endsWith(ext)) &&
+              !name.split("/").pop().includes("monoscripts");
+          }).slice(0, 8);
           try {
             const bundleZip = new AdmZip();
             let totalBytes = 0;
@@ -178,7 +179,7 @@ async function route(req, res) {
               bundleZip.addFile(bundle.entryName.split("/").pop(), bytes);
             }
             if (bundles.length && totalBytes > 0) {
-              const converted = await fetch(CONVERTER_URL.replace(/\\/+$/, "") + "/convert", {
+              const converted = await fetch((CONVERTER_URL.endsWith("/") ? CONVERTER_URL.slice(0, -1) : CONVERTER_URL) + "/convert", {
                 method: "POST",
                 headers: { "Content-Type": "application/octet-stream", "X-Converter-Token": CONVERTER_TOKEN },
                 body: bundleZip.toBuffer(),
@@ -190,7 +191,7 @@ async function route(req, res) {
               } else {
                 const convertedZip = new AdmZip(Buffer.from(await converted.arrayBuffer()));
                 const convertedModels = convertedZip.getEntries()
-                  .filter(entry => !entry.isDirectory && /\\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === ".."))
+                  .filter(entry => !entry.isDirectory && entry.entryName.toLowerCase().endsWith(".glb") && !entry.entryName.split("/").some(part => part === ".."))
                   .slice(0, 8)
                   .map(entry => ({ name: entry.entryName.split("/").pop(), buffer: entry.getData() }))
                   .filter(model => model.buffer && model.buffer.length > 0);
