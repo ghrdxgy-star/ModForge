@@ -176,7 +176,7 @@ async function route(req, res) {
               if (!bytes.length) continue;
               totalBytes += bytes.length;
               if (totalBytes > PREVIEW_MAX_BYTES) throw new Error("Unity-bundlepakken er større enn 80 MB.");
-              bundleZip.addFile(bundle.entryName.split("/").pop(), bytes);
+              bundleZip.addFile(bundle.entryName, bytes);
             }
             if (bundles.length && totalBytes > 0) {
               const converted = await fetch((CONVERTER_URL.endsWith("/") ? CONVERTER_URL.slice(0, -1) : CONVERTER_URL) + "/convert", {
