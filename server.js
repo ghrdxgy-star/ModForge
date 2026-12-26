@@ -81,7 +81,13 @@ async function route(req, res) {
         const search = safeText(parsed.searchParams.get("search"), 100);
         if (search) params.set("_q", search);
         const data = await modio("/games?" + params.toString());
-        const games = (data.data || []).filter(g => Number(g.maturity_options ?? 0) !== 2).map(cleanGame);
+        let rawGames = data.data || [];
+        if (!search) {
+          const featured = await modio("/games?name_id=bonelab&_limit=1");
+          const bonelab = (featured.data || []).filter(g => Number(g.maturity_options ?? 0) !== 2);
+          rawGames = [...bonelab, ...rawGames.filter(g => !bonelab.some(b => b.id === g.id))];
+        }
+        const games = rawGames.filter(g => Number(g.maturity_options ?? 0) !== 2).map(cleanGame);
         return send(res, 200, { data: games, result_total: data.result_total || games.length });
       }
       const modsMatch = pathname.match(/^\/api\/games\/(\d+)\/mods$/);
