@@ -10,6 +10,8 @@ const cache = new Map();
 const AdmZip = require("adm-zip");
 const previewCache = new Map();
 const PREVIEW_MAX_BYTES = 80 * 1024 * 1024;
+const CONVERTER_URL = process.env.UNITY_CONVERTER_URL || "";
+const CONVERTER_TOKEN = process.env.UNITY_CONVERTER_TOKEN || "";
 const TTL = 45_000;
 
 function send(res, status, data, headers = {}) {
@@ -155,18 +157,48 @@ async function route(req, res) {
         let zip;
         try { zip = new AdmZip(archive); } catch { return send(res, 415, { error: "Modfilen er ikke et ZIP-arkiv som ModForge kan undersøke." }); }
         const models = zip.getEntries().filter(entry => !entry.isDirectory && /\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === "..")).slice(0, 8).map(entry => ({ name: entry.entryName.split("/").pop(), buffer: entry.getData() })).filter(model => model.buffer && model.buffer.length > 0);
+        const entries = zip.getEntries().filter(entry => !entry.isDirectory && !entry.entryName.split("/").some(part => part === ".."));
+        const extensions = [...new Set(entries.map(entry => path.extname(entry.entryName).toLowerCase()).filter(Boolean))];
+        let conversionError = "";
+        if (!models.length && CONVERTER_URL && CONVERTER_TOKEN) {
+          const bundles = entries.filter(entry => /\\.(bundle|assets|assetbundle)$/i.test(entry.entryName)).slice(0, 4);
+          for (const bundle of bundles) {
+            try {
+              const bytes = bundle.getData();
+              if (!bytes.length || bytes.length > PREVIEW_MAX_BYTES) continue;
+              const converted = await fetch(CONVERTER_URL.replace(/\\/$/, "") + "/convert", {
+                method: "POST",
+                headers: { "Content-Type": "application/octet-stream", "X-Converter-Token": CONVERTER_TOKEN },
+                body: bytes,
+                signal: AbortSignal.timeout(90000)
+              });
+              if (!converted.ok) {
+                const detail = await converted.text().catch(() => "");
+                conversionError = detail.slice(0, 240) || "Unity-konverteringen feilet.";
+                continue;
+              }
+              const convertedZip = new AdmZip(Buffer.from(await converted.arrayBuffer()));
+              const convertedModels = convertedZip.getEntries()
+                .filter(entry => !entry.isDirectory && /\\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === ".."))
+                .slice(0, 8 - models.length)
+                .map(entry => ({ name: bundle.entryName.split("/").pop() + " · " + entry.entryName.split("/").pop(), buffer: entry.getData() }))
+                .filter(model => model.buffer && model.buffer.length > 0);
+              models.push(...convertedModels);
+              if (models.length >= 8) break;
+            } catch (err) {
+              conversionError = String(err.message || err).slice(0, 240);
+            }
+          }
+        }
         if (!models.length) {
-          const entries = zip.getEntries().filter(entry => !entry.isDirectory && !entry.entryName.split("/").some(part => part === ".."));
-          const files = entries.slice(0, 40).map(entry => entry.entryName);
-          const extensions = [...new Set(entries.map(entry => path.extname(entry.entryName).toLowerCase()).filter(Boolean))];
           return send(res, 200, {
             data: [],
             archiveInfo: {
               fileCount: entries.length,
               extensions,
-              files,
+              files: entries.slice(0, 40).map(entry => entry.entryName),
               message: extensions.some(ext => [".bundle", ".assets", ".assetbundle"].includes(ext))
-                ? "Arkivet inneholder Unity AssetBundle-filer. Disse må konverteres med spillspesifikk støtte før de kan vises som 3D."
+                ? (conversionError ? "Fant Unity AssetBundles, men konverteringen feilet: " + conversionError : "Fant Unity AssetBundles, men ingen modell kunne eksporteres fra disse filene.")
                 : "Fant ingen GLB-modellfiler i arkivet. Modden kan inneholde spillspesifikke filer eller modeller i et annet format."
             }
           });
