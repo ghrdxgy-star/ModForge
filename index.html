@@ -48,7 +48,12 @@ async function openMod(id){
  $('previewNote').textContent='Leter etter 3D-modeller i modarkivet …';
  try{
   const result=await api('/api/games/'+selectedGame.id+'/mods/'+activeMod.id+'/preview');
-  const models=result.data||[];if(!models.length)throw new Error('Fant ingen støttede 3D-modeller.');
+  const models=result.data||[];
+  if(!models.length){
+   const info=result.archiveInfo||{};
+   $('previewNote').textContent=(info.message||'Fant ingen støttede 3D-modeller.')+(info.extensions?.length?' Filtyper: '+info.extensions.join(', ')+'.':'')+(info.files?.length?' Filer: '+info.files.slice(0,12).join(', '):'');
+   return;
+  }
   const showModel=model=>{$('preview').innerHTML='<model-viewer src="'+esc(model.url)+'" alt="'+esc(model.name)+'" camera-controls auto-rotate shadow-intensity="1" exposure="1" environment-image="neutral"></model-viewer>';$('previewNote').textContent='3D-modell: '+model.name+' — dra for å rotere, knip for å zoome.'};
   showModel(models[0]);
   if(models.length>1){$('modelPicker').innerHTML=models.map((m,i)=>'<option value="'+i+'">'+esc(m.name)+'</option>').join('');$('modelPicker').classList.remove('hide');$('modelPicker').onchange=()=>showModel(models[Number($('modelPicker').value)]);}
