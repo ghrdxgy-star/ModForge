@@ -7,6 +7,9 @@ const API_KEY = process.env.MODIO_API_KEY;
 const API_BASE = process.env.MODIO_API_URL || "";
 const ROOT = __dirname;
 const cache = new Map();
+const AdmZip = require("adm-zip");
+const previewCache = new Map();
+const PREVIEW_MAX_BYTES = 80 * 1024 * 1024;
 const TTL = 45_000;
 
 function send(res, status, data, headers = {}) {
@@ -119,6 +122,42 @@ async function route(req, res) {
           binary_url: f.download?.binary_url || null
         }));
         return send(res, 200, { data: files });
+      }
+      const previewFileMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)\/preview\/(\d+)$/);
+      if (previewFileMatch) {
+        const key = previewFileMatch[1] + ":" + previewFileMatch[2];
+        const models = previewCache.get(key);
+        const index = Number(previewFileMatch[3]);
+        if (!models || !models[index]) return send(res, 404, { error: "Forhåndsvisningen er utløpt. Åpne modden på nytt." });
+        res.writeHead(200, { "Content-Type": "model/gltf-binary", "Content-Length": models[index].buffer.length, "Cache-Control": "private, max-age=300" });
+        return res.end(models[index].buffer);
+      }
+      const previewMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)\/preview$/);
+      if (previewMatch) {
+        const key = previewMatch[1] + ":" + previewMatch[2];
+        const cachedModels = previewCache.get(key);
+        if (cachedModels) return send(res, 200, { data: cachedModels.map((m, i) => ({ name: m.name, url: "/api/games/" + previewMatch[1] + "/mods/" + previewMatch[2] + "/preview/" + i })) });
+        const filesData = await modio("/games/" + previewMatch[1] + "/mods/" + previewMatch[2] + "/files");
+        let archive = null;
+        for (const file of (filesData.data || [])) {
+          const url = file.download?.binary_url;
+          if (!url) continue;
+          const response = await fetch(url);
+          if (!response.ok) continue;
+          const declaredSize = Number(response.headers.get("content-length") || file.filesize || 0);
+          if (declaredSize > PREVIEW_MAX_BYTES) continue;
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length > PREVIEW_MAX_BYTES) continue;
+          archive = bytes;
+          break;
+        }
+        if (!archive) return send(res, 404, { error: "Fant ingen tilgjengelig modfil som er liten nok til å forhåndsvise." });
+        let zip;
+        try { zip = new AdmZip(archive); } catch { return send(res, 415, { error: "Modfilen er ikke et ZIP-arkiv som ModForge kan undersøke." }); }
+        const models = zip.getEntries().filter(entry => !entry.isDirectory && /\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === "..")).slice(0, 8).map(entry => ({ name: entry.entryName.split("/").pop(), buffer: entry.getData() })).filter(model => model.buffer && model.buffer.length > 0);
+        if (!models.length) return send(res, 404, { error: "Fant ingen GLB-modeller i modarkivet. Foreløpig støttes GLB for 3D-visning." });
+        previewCache.set(key, models);
+        return send(res, 200, { data: models.map((m, i) => ({ name: m.name, url: "/api/games/" + previewMatch[1] + "/mods/" + previewMatch[2] + "/preview/" + i })) });
       }
       const downloadMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)\/download$/);
       if (downloadMatch) {
