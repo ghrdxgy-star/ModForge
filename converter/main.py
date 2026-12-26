@@ -96,7 +96,7 @@ def safe_renderer_export(renderer, export_dir, suffix):
                         block.append(f"map_Kd {texture_file}")
                 except Exception as exc:
                     logger.warning("Texture export skipped for material %s: %s", mat_name, exc)
-            material_blocks.append("\\n".join(block))
+            material_blocks.append("\n".join(block))
         except Exception as exc:
             logger.warning("Material export skipped at slot %d: %s", index, exc)
             material_names.append(None)
@@ -109,7 +109,7 @@ def safe_renderer_export(renderer, export_dir, suffix):
         handle.write(obj_text.replace(f"{mesh_name}.mtl", base + ".mtl"))
     if material_blocks:
         with open(os.path.join(export_dir, base + ".mtl"), "w", encoding="utf8", newline="") as handle:
-            handle.write("\\n\\n".join(material_blocks))
+            handle.write("\n\n".join(material_blocks))
     return obj_path
 
 
