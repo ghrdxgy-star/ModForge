@@ -161,33 +161,44 @@ async function route(req, res) {
         const extensions = [...new Set(entries.map(entry => path.extname(entry.entryName).toLowerCase()).filter(Boolean))];
         let conversionError = "";
         if (!models.length && CONVERTER_URL && CONVERTER_TOKEN) {
-          const bundles = entries.filter(entry => /\.(bundle|assets|assetbundle)$/i.test(entry.entryName)).slice(0, 4);
-          for (const bundle of bundles) {
-            try {
+          // BONELAB mods can split renderer, mesh and material data across bundles.
+          // Send related bundles together so UnityPy can resolve cross-bundle references.
+          const bundles = entries.filter(entry =>
+            /\\.(bundle|assets|assetbundle)$/i.test(entry.entryName) &&
+            !entry.entryName.split("/").pop().toLowerCase().includes("monoscripts")
+          ).slice(0, 8);
+          try {
+            const bundleZip = new AdmZip();
+            let totalBytes = 0;
+            for (const bundle of bundles) {
               const bytes = bundle.getData();
-              if (!bytes.length || bytes.length > PREVIEW_MAX_BYTES) continue;
-              const converted = await fetch(CONVERTER_URL.replace(/\/+$/, "") + "/convert", {
+              if (!bytes.length) continue;
+              totalBytes += bytes.length;
+              if (totalBytes > PREVIEW_MAX_BYTES) throw new Error("Unity-bundlepakken er større enn 80 MB.");
+              bundleZip.addFile(bundle.entryName.split("/").pop(), bytes);
+            }
+            if (bundles.length && totalBytes > 0) {
+              const converted = await fetch(CONVERTER_URL.replace(/\\/+$/, "") + "/convert", {
                 method: "POST",
                 headers: { "Content-Type": "application/octet-stream", "X-Converter-Token": CONVERTER_TOKEN },
-                body: bytes,
-                signal: AbortSignal.timeout(90000)
+                body: bundleZip.toBuffer(),
+                signal: AbortSignal.timeout(120000)
               });
               if (!converted.ok) {
                 const detail = await converted.text().catch(() => "");
                 conversionError = detail.slice(0, 240) || "Unity-konverteringen feilet.";
-                continue;
+              } else {
+                const convertedZip = new AdmZip(Buffer.from(await converted.arrayBuffer()));
+                const convertedModels = convertedZip.getEntries()
+                  .filter(entry => !entry.isDirectory && /\\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === ".."))
+                  .slice(0, 8)
+                  .map(entry => ({ name: entry.entryName.split("/").pop(), buffer: entry.getData() }))
+                  .filter(model => model.buffer && model.buffer.length > 0);
+                models.push(...convertedModels);
               }
-              const convertedZip = new AdmZip(Buffer.from(await converted.arrayBuffer()));
-              const convertedModels = convertedZip.getEntries()
-                .filter(entry => !entry.isDirectory && /\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === ".."))
-                .slice(0, 8 - models.length)
-                .map(entry => ({ name: bundle.entryName.split("/").pop() + " · " + entry.entryName.split("/").pop(), buffer: entry.getData() }))
-                .filter(model => model.buffer && model.buffer.length > 0);
-              models.push(...convertedModels);
-              if (models.length >= 8) break;
-            } catch (err) {
-              conversionError = String(err.message || err).slice(0, 240);
             }
+          } catch (err) {
+            conversionError = String(err.message || err).slice(0, 240);
           }
         }
         if (!models.length) {
