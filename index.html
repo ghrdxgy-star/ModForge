@@ -54,7 +54,7 @@ async function openMod(id){
    $('previewNote').textContent=(info.message||'Fant ingen støttede 3D-modeller.')+(info.extensions?.length?' Filtyper: '+info.extensions.join(', ')+'.':'')+(info.files?.length?' Filer: '+info.files.slice(0,12).join(', '):'');
    return;
   }
-  const showModel=model=>{$('preview').innerHTML='<model-viewer src="'+esc(model.url)+'" alt="'+esc(model.name)+'" camera-controls auto-rotate shadow-intensity="1" exposure="1" environment-image="neutral"></model-viewer>';$('previewNote').textContent='3D-modell: '+model.name+' — dra for å rotere, knip for å zoome.'};
+  const showModel=model=>{$('preview').innerHTML='<model-viewer src="'+esc(model.url)+'" alt="'+esc(model.name)+'" camera-controls auto-rotate shadow-intensity="0.9" shadow-softness="0.85" exposure="1.25" tone-mapping="aces" environment-image="https://modelviewer.dev/shared-assets/environments/aircraft_workshop_1k.hdr"></model-viewer>';$('previewNote').textContent='3D-modell: '+model.name+' — dra for å rotere, knip for å zoome.'};
   showModel(models[0]);
   if(models.length>1){$('modelPicker').innerHTML=models.map((m,i)=>'<option value="'+i+'">'+esc(m.name)+'</option>').join('');$('modelPicker').classList.remove('hide');$('modelPicker').onchange=()=>showModel(models[Number($('modelPicker').value)]);}
  }catch(e){$('preview').innerHTML=art(activeMod.logo,'📦');$('previewNote').textContent=e.message||'Fant ingen GLB-modeller i ZIP-arkivet.';}
