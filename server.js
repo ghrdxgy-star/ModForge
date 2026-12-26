@@ -54,7 +54,11 @@ async function route(req, res) {
   const parsed = new URL(req.url, "http://localhost");
   const pathname = parsed.pathname;
 
-  if (process.env.SITE_PASSWORD) {
+  if (pathname !== "/api/health" && !process.env.SITE_PASSWORD) {
+    res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("ModForge er ikke konfigurert ennå. Legg inn SITE_PASSWORD i Render Environment.");
+  }
+  if (pathname !== "/api/health") {
     const auth = req.headers.authorization || "";
     const expected = "Basic " + Buffer.from("modforge:" + process.env.SITE_PASSWORD).toString("base64");
     if (auth !== expected) {
