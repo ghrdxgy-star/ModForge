@@ -35,7 +35,12 @@ def scene_has_texture(scene):
 
 def export_glb(scene):
     data = scene.export(file_type="glb")
-    return data.encode() if isinstance(data, str) else data
+    data = data.encode() if isinstance(data, str) else data
+    # Validate the generated file before it can replace the working fallback.
+    check = trimesh.load(io.BytesIO(data), file_type="glb", force="scene", process=False)
+    if check is None or not check.geometry:
+        raise ValueError("GLB validation found no geometry")
+    return data
 
 
 @app.post("/convert")
