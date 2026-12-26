@@ -1,0 +1,5 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+UnityPy==1.25.0
+trimesh==4.6.8
+Pillow>=10.0
