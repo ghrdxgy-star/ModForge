@@ -79,7 +79,7 @@ async function route(req, res) {
           _sort: "popular"
         });
         const search = safeText(parsed.searchParams.get("search"), 100);
-        if (search) params.set("name", search);
+        if (search) params.set("_q", search);
         const data = await modio("/games?" + params.toString());
         const games = (data.data || []).filter(g => Number(g.maturity_options ?? 0) !== 2).map(cleanGame);
         return send(res, 200, { data: games, result_total: data.result_total || games.length });
