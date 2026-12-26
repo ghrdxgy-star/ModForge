@@ -76,22 +76,26 @@ async def convert(request: Request):
                     if name.lower().endswith(".obj")
                 )
 
-            # Preserve the previous mesh-only fallback for bundles without renderers.
-            if not obj_paths:
-                for obj in env.objects:
-                    if obj.type.name == "Mesh":
-                        try:
-                            mesh = obj.read()
-                            name = "".join(
-                                c for c in (getattr(mesh, "m_Name", "") or "mesh")
-                                if c.isalnum() or c in "-_"
-                            )[:80] or "mesh"
-                            dest = os.path.join(root, name + ".obj")
-                            with open(dest, "w", newline="") as out:
-                                out.write(mesh.export())
-                            obj_paths.append(dest)
-                        except Exception as exc:
-                            logger.warning("Mesh fallback skipped: %s", exc)
+            # Always inspect standalone Mesh objects too. Some mods have
+            # incomplete renderer pointers even though the Mesh data is present.
+            known_mesh_names = {os.path.basename(p).lower() for p in obj_paths}
+            for index, obj in enumerate(env.objects):
+                if obj.type.name != "Mesh":
+                    continue
+                try:
+                    mesh = obj.read()
+                    mesh_name = getattr(mesh, "m_Name", None) or getattr(mesh, "name", None) or f"mesh_{index}"
+                    name = "".join(c for c in str(mesh_name) if c.isalnum() or c in "-_")[:80] or f"mesh_{index}"
+                    filename = name + ".obj"
+                    if filename.lower() in known_mesh_names:
+                        continue
+                    dest = os.path.join(root, filename)
+                    with open(dest, "w", newline="") as out:
+                        out.write(mesh.export())
+                    obj_paths.append(dest)
+                    known_mesh_names.add(filename.lower())
+                except Exception as exc:
+                    logger.warning("Standalone Mesh export skipped: %s", exc)
 
             models = []
             for path in obj_paths:
@@ -141,9 +145,15 @@ async def convert(request: Request):
                     break
 
             if not models:
+                type_counts = {}
+                for obj in env.objects:
+                    type_name = obj.type.name
+                    type_counts[type_name] = type_counts.get(type_name, 0) + 1
+                logger.error("No exportable meshes. Unity object types: %s", type_counts)
                 raise HTTPException(
                     422,
-                    "Unity-bundle ble lest, men fant ingen mesh som kunne konverteres."
+                    "Unity-bundle ble lest, men fant ingen mesh som kunne konverteres. Objekt-typer: " +
+                    ", ".join(f"{k}:{v}" for k, v in sorted(type_counts.items())[:16])
                 )
 
             out = io.BytesIO()
