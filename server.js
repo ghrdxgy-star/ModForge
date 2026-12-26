@@ -76,13 +76,13 @@ async function route(req, res) {
         const params = new URLSearchParams({
           _limit: String(Math.min(100, Math.max(1, Number(parsed.searchParams.get("limit")) || 50))),
           _offset: String(Math.max(0, Number(parsed.searchParams.get("offset")) || 0)),
-          _sort: "popular"
+          _sort: (["popular", "name", "date_updated"].includes(parsed.searchParams.get("sort")) ? parsed.searchParams.get("sort") : "popular")
         });
         const search = safeText(parsed.searchParams.get("search"), 100);
         if (search) params.set("_q", search);
         const data = await modio("/games?" + params.toString());
         let rawGames = data.data || [];
-        if (!search) {
+        if (!search && params.get("_sort") === "popular" && Number(parsed.searchParams.get("offset") || 0) === 0) {
           const featured = await modio("/games?name_id=bonelab&_limit=1");
           const bonelab = (featured.data || []).filter(g => Number(g.maturity_options ?? 0) !== 2);
           rawGames = [...bonelab, ...rawGames.filter(g => !bonelab.some(b => b.id === g.id))];
@@ -95,7 +95,7 @@ async function route(req, res) {
         const params = new URLSearchParams({
           _limit: String(Math.min(100, Math.max(1, Number(parsed.searchParams.get("limit")) || 30))),
           _offset: String(Math.max(0, Number(parsed.searchParams.get("offset")) || 0)),
-          _sort: parsed.searchParams.get("sort") === "updated" ? "date_updated" : "popular"
+          _sort: parsed.searchParams.get("sort") === "updated" ? "date_updated" : parsed.searchParams.get("sort") === "name" ? "name" : "popular"
         });
         const search = safeText(parsed.searchParams.get("search"), 100);
         if (search) params.set("name", search);
