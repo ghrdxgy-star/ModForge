@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const PORT = process.env.PORT || 10000;
 const API_KEY = process.env.MODIO_API_KEY;
-const API_BASE = (process.env.MODIO_API_URL || "").replace(/\\/+$/, "");
+const API_BASE = (process.env.MODIO_API_URL || "").replace(/\/+$/, "");
 const ROOT = __dirname;
 const cache = new Map();
 const TTL = 45_000;
@@ -19,7 +19,7 @@ function safeText(v, max = 120) {
 async function modio(url) {
   if (!API_KEY) throw new Error("MODIO_API_KEY mangler i Render Environment.");
   if (!API_BASE) throw new Error("MODIO_API_URL mangler. Kopier API path fra mod.io/me/access og legg den inn i Render.");
-  const u = new URL(url.replace(/^\\/+/, ""), API_BASE + "/");
+  const u = new URL(url.replace(/^\/+/, ""), API_BASE + "/");
   u.searchParams.set("api_key", API_KEY);
   const key = u.toString();
   const cached = cache.get(key);
