@@ -155,7 +155,22 @@ async function route(req, res) {
         let zip;
         try { zip = new AdmZip(archive); } catch { return send(res, 415, { error: "Modfilen er ikke et ZIP-arkiv som ModForge kan undersøke." }); }
         const models = zip.getEntries().filter(entry => !entry.isDirectory && /\.glb$/i.test(entry.entryName) && !entry.entryName.split("/").some(part => part === "..")).slice(0, 8).map(entry => ({ name: entry.entryName.split("/").pop(), buffer: entry.getData() })).filter(model => model.buffer && model.buffer.length > 0);
-        if (!models.length) return send(res, 404, { error: "Fant ingen GLB-modeller i modarkivet. Foreløpig støttes GLB for 3D-visning." });
+        if (!models.length) {
+          const entries = zip.getEntries().filter(entry => !entry.isDirectory && !entry.entryName.split("/").some(part => part === ".."));
+          const files = entries.slice(0, 40).map(entry => entry.entryName);
+          const extensions = [...new Set(entries.map(entry => path.extname(entry.entryName).toLowerCase()).filter(Boolean))];
+          return send(res, 200, {
+            data: [],
+            archiveInfo: {
+              fileCount: entries.length,
+              extensions,
+              files,
+              message: extensions.some(ext => [".bundle", ".assets", ".assetbundle"].includes(ext))
+                ? "Arkivet inneholder Unity AssetBundle-filer. Disse må konverteres med spillspesifikk støtte før de kan vises som 3D."
+                : "Fant ingen GLB-modellfiler i arkivet. Modden kan inneholde spillspesifikke filer eller modeller i et annet format."
+            }
+          });
+        }
         previewCache.set(key, models);
         return send(res, 200, { data: models.map((m, i) => ({ name: m.name, url: "/api/games/" + previewMatch[1] + "/mods/" + previewMatch[2] + "/preview/" + i })) });
       }
