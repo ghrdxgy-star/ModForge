@@ -54,7 +54,33 @@ async def convert(request: Request):
         raise HTTPException(400, "Empty bundle")
 
     try:
-        env = UnityPy.load(raw)
+        # The request body is a ZIP containing multiple Unity bundles.
+        # Load each bundle into one shared UnityPy Environment instead of asking
+        # UnityPy to infer a ZIP container: this preserves cross-bundle references
+        # and avoids silently ending up with an empty Environment.
+        env = UnityPy.Environment()
+        loaded_bundle_names = []
+        bundle_errors = []
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as bundle_archive:
+            bundle_entries = [
+                item for item in bundle_archive.infolist()
+                if not item.is_dir()
+                and item.filename.lower().endswith((".bundle", ".assets", ".assetbundle"))
+                and "monoscripts" not in item.filename.lower().split("/")[-1]
+            ]
+            for item in bundle_entries[:8]:
+                try:
+                    bundle_data = bundle_archive.read(item)
+                    env.load_file(io.BytesIO(bundle_data), name=item.filename)
+                    loaded_bundle_names.append(item.filename)
+                    logger.info("Loaded Unity bundle %s (%d bytes)", item.filename, len(bundle_data))
+                except Exception as exc:
+                    bundle_errors.append(f"{item.filename}: {str(exc)[:120]}")
+                    logger.exception("Could not load Unity bundle %s", item.filename)
+        logger.info(
+            "Unity bundle package: %d candidate(s), %d loaded, %d Unity file(s), %d object(s)",
+            len(bundle_entries), len(loaded_bundle_names), len(env.files), len(env.objects)
+        )
         with tempfile.TemporaryDirectory() as td:
             root = os.path.join(td, "export")
             os.makedirs(root, exist_ok=True)
@@ -149,7 +175,10 @@ async def convert(request: Request):
                 for obj in env.objects:
                     type_name = obj.type.name
                     type_counts[type_name] = type_counts.get(type_name, 0) + 1
-                logger.error("No exportable meshes. Unity object types: %s", type_counts)
+                logger.error(
+                    "No exportable meshes. Unity object types: %s; loaded=%s; bundle_errors=%s",
+                    type_counts, loaded_bundle_names, bundle_errors
+                )
                 raise HTTPException(
                     422,
                     "Unity-bundle ble lest, men fant ingen mesh som kunne konverteres. Objekt-typer: " +
