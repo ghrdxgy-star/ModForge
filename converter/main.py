@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import io
 import logging
 import os
@@ -164,7 +165,7 @@ def convert_raw(raw):
             # mesh/material/texture data defensively instead.
             renderer_exports = 0
             for index, obj in enumerate(env.objects):
-                if obj.type.name in ("MeshRenderer", "SkinnedMeshRenderer") and renderer_exports < 12:
+                if obj.type.name in ("MeshRenderer", "SkinnedMeshRenderer") and renderer_exports < 48:
                     try:
                         renderer = obj.read()
                         exported = safe_renderer_export(renderer, root, f"{index}_{obj.path_id}")
@@ -185,7 +186,7 @@ def convert_raw(raw):
             # incomplete renderer pointers even though the Mesh data is present.
             known_mesh_names = {os.path.basename(p).lower() for p in obj_paths}
             for index, obj in enumerate(env.objects):
-                if len(obj_paths) >= 8:
+                if len(obj_paths) >= 48:
                     break
                 if obj.type.name != "Mesh":
                     continue
@@ -236,6 +237,8 @@ def convert_raw(raw):
                         "Converted %s (%d geometries, textured=%s, %d bytes)",
                         path, len(scene.geometry), textured, len(data)
                     )
+                    del scene
+                    gc.collect()
                 except Exception as exc:
                     logger.warning("Textured conversion failed for %s; trying legacy path: %s", path, exc)
                     try:
@@ -245,11 +248,11 @@ def convert_raw(raw):
                         data = export_glb(scene)
                         models.append((os.path.basename(path)[:-4] or "Unity model", data))
                         logger.info("Legacy conversion succeeded for %s (%d bytes)", path, len(data))
+                        del scene
+                        gc.collect()
                     except Exception as fallback_exc:
                         logger.warning("Legacy conversion also failed for %s: %s", path, fallback_exc)
 
-                if len(models) >= 3:
-                    break
 
             if not models:
                 type_counts = {}
