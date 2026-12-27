@@ -108,7 +108,7 @@ async function route(req, res) {
         // Search mod names by substring. _q can behave inconsistently for short/partial terms on mod listings.
         if (search) params.set("name-lk", "*" + search.replace(/[\\*]/g, "") + "*");
         const data = await modio("/games/" + modsMatch[1] + "/mods?" + params.toString());
-        const mods = (data.data || []).filter(m => Number(m.maturity_option ?? 0) === 2).map(cleanMod);
+        const mods = (data.data || []).filter(m => Number(m.maturity_option ?? 0) === 0).map(cleanMod);
         return send(res, 200, { data: mods, result_total: data.result_total || mods.length });
       }
       const modMatch = pathname.match(/^\/api\/games\/(\d+)\/mods\/(\d+)$/);
