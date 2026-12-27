@@ -91,7 +91,7 @@ async function route(req, res) {
         let rawGames = data.data || [];
         if (!search && params.get("_sort") === "popular" && Number(parsed.searchParams.get("offset") || 0) === 0) {
           const featured = await modio("/games?name_id=bonelab&_limit=1");
-          const bonelab = (featured.data || []).filter(g => Number(g.maturity_options ?? 0) !== 1);
+          const bonelab = (featured.data || []).filter(g => Number(g.maturity_options ?? 0) !== 8);
           rawGames = [...bonelab, ...rawGames.filter(g => !bonelab.some(b => b.id === g.id))];
         }
         const games = rawGames.filter(g => Number(g.maturity_options ?? 0) !== 2).map(cleanGame);
