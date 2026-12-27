@@ -52,7 +52,7 @@ function cleanMod(m) {
   return {
     id: m.id, name: m.name, summary: m.summary || "",
     description: m.description || "", logo: m.logo?.thumb_320x180 || m.logo?.thumb_640x360 || m.logo?.original || null,
-    downloads: m.stats?.downloads_total || 0, date_updated: m.date_updated,
+    downloads: m.stats?.downloads_total || 0, filesize: Number(m.modfile?.filesize || 0), date_updated: m.date_updated,
     maturity: m.maturity_option ?? 0,
     tags: Array.isArray(m.tags) ? m.tags.map(t => typeof t === "string" ? t : (t.name || t.tag || "")).filter(Boolean) : [],
     profile_url: m.profile_url || null,
